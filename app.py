@@ -4,6 +4,8 @@ import random
 import smtplib
 import hashlib
 from email.message import EmailMessage
+from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -12,10 +14,18 @@ import pymysql.cursors
 from dotenv import load_dotenv
 from email_validator import validate_email, EmailNotValidError
 from flask import Flask, request, render_template, redirect, url_for, session, flash, jsonify
+
 # Force reload of .env file
 load_dotenv(override=True)
+
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = BASE_DIR / "models" / "final_gpa_model.pkl"
+DATA_CSV_PATH = BASE_DIR / "others" / "student_performance_data.csv"
+LEGACY_USERS_PATH = BASE_DIR / "users.txt"
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "your_secret_key")
+
 FEATURE_COLUMNS = [
     'attendance',
     'study_hours',
@@ -23,39 +33,53 @@ FEATURE_COLUMNS = [
     'quiz_performance',
     'class_participation'
 ]
+
+
 def clean_env(key, default=""):
     """Read an environment variable and strip inline comments and surrounding quotes."""
     val = os.environ.get(key, default) or default
     val = str(val).split('#')[0].strip().strip('"').strip("'")
     return val
+
+
+# Precompute DB and SMTP configs once at startup instead of parsing env vars on every request
+DB_NAME = clean_env("MYSQL_DB", "gpa_predictor")
+DB_BASE_CONFIG = {
+    "host": clean_env("MYSQL_HOST", "localhost"),
+    "port": int(clean_env("MYSQL_PORT", "3306")),
+    "user": clean_env("MYSQL_USER", "root"),
+    "password": clean_env("MYSQL_PASSWORD", ""),
+    "charset": "utf8mb4",
+    "autocommit": True,
+    "connect_timeout": 10,
+    "read_timeout": 10,
+    "write_timeout": 10,
+    "cursorclass": pymysql.cursors.DictCursor,
+}
+SMTP_CONFIG = {
+    "sender_email": clean_env("SENDER_EMAIL"),
+    "sender_password": clean_env("SENDER_PASSWORD"),
+    "server": clean_env("SMTP_SERVER", "smtp.gmail.com"),
+    "port": int(clean_env("SMTP_PORT", "587")),
+}
+
+
 def get_db_connection(include_db=True):
-    """Create and return a MySQL connection using configuration from environment variables."""
-    host = clean_env("MYSQL_HOST", "localhost")
-    port = int(clean_env("MYSQL_PORT", "3306"))
-    user = clean_env("MYSQL_USER", "root")
-    password = clean_env("MYSQL_PASSWORD", "")
-    db_name = clean_env("MYSQL_DB", "gpa_predictor")
-    conn_params = {
-        "host": host,
-        "port": port,
-        "user": user,
-        "password": password,
-        "charset": "utf8mb4",
-        "autocommit": True,
-        "cursorclass": pymysql.cursors.DictCursor
-    }
+    """Create and return a MySQL connection using cached startup configuration."""
     if include_db:
-        conn_params["database"] = db_name
-    return pymysql.connect(**conn_params)
+        return pymysql.connect(database=DB_NAME, **DB_BASE_CONFIG)
+    return pymysql.connect(**DB_BASE_CONFIG)
+
+
 def init_db():
     """Ensure the MySQL database and users table exist, and perform one-time migration if legacy users.txt exists."""
-    db_name = clean_env("MYSQL_DB", "gpa_predictor")
     try:
         # Step 1: Ensure database exists
         conn_server = get_db_connection(include_db=False)
         with conn_server.cursor() as cur:
-            cur.execute(f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
+            cur.execute(f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
         conn_server.close()
+
         # Step 2: Ensure users table exists
         conn_db = get_db_connection(include_db=True)
         with conn_db.cursor() as cur:
@@ -70,12 +94,12 @@ def init_db():
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     INDEX idx_hashed_email (hashed_email),
                     INDEX idx_email (email)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci;
             """)
             # Step 3: Optional one-time migration if legacy users.txt exists
-            if os.path.exists('users.txt'):
+            if LEGACY_USERS_PATH.exists():
                 try:
-                    with open('users.txt', 'r') as f:
+                    with open(LEGACY_USERS_PATH, 'r', encoding='utf-8') as f:
                         for line in f:
                             parts = [p.strip() for p in line.strip().split(',') if p.strip()]
                             if len(parts) >= 3:
@@ -90,12 +114,15 @@ def init_db():
         print("MySQL database and 'users' table verified successfully.")
     except Exception as e:
         print(f"Warning: Could not initialize MySQL database ({e}). Please verify MySQL is running and .env credentials are correct.")
+
+
 # Initialize MySQL database on startup
 init_db()
+
+
 def load_or_repair_model():
     """Load the GPA model and patch/retrain if a scikit-learn version mismatch occurs."""
-    model_path = 'models/final_gpa_model.pkl'
-    loaded_model = joblib.load(model_path)
+    loaded_model = joblib.load(MODEL_PATH)
     if hasattr(loaded_model, 'named_steps') and 'imputer' in loaded_model.named_steps:
         imputer = loaded_model.named_steps['imputer']
         if not hasattr(imputer, '_fill_dtype'):
@@ -111,7 +138,7 @@ def load_or_repair_model():
         from sklearn.preprocessing import MinMaxScaler
         from sklearn.ensemble import RandomForestRegressor
         from sklearn.model_selection import train_test_split
-        data = pd.read_csv('others/student_performance_data.csv')
+        data = pd.read_csv(DATA_CSV_PATH)
         for col in FEATURE_COLUMNS + ['final_gpa']:
             data[col] = data[col].fillna(data[col].mean())
         X = data[FEATURE_COLUMNS]
@@ -123,12 +150,18 @@ def load_or_repair_model():
             ('model', RandomForestRegressor(n_estimators=120, max_depth=16, min_samples_leaf=2, random_state=42))
         ])
         pipeline.fit(X_train, y_train)
-        os.makedirs('models', exist_ok=True)
-        joblib.dump(pipeline, model_path)
+        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(pipeline, MODEL_PATH)
         return pipeline
+
+
 model = load_or_repair_model()
+
+
 def hash_data(data):
     return hashlib.sha256(data.encode()).hexdigest()
+
+
 def is_email_registered(email):
     """Check if the email (plain text, exact hash, or lowercase hash) is registered in the MySQL database."""
     exact_hash = hash_data(email)
@@ -150,6 +183,8 @@ def is_email_registered(email):
     except Exception as e:
         print(f"Database error in is_email_registered: {e}")
         return False
+
+
 def build_verification_email_plain(name, email, code, password):
     user_display = (name or "Student").strip()
     return f"""Hi {user_display}!
@@ -168,6 +203,8 @@ If you did not request this verification code, you can safely ignore this messag
 Student GPA Prediction System
 High-Accuracy Machine Learning & Academic Intelligence
 """
+
+
 def build_verification_email_html(name, email, code, password):
     user_display = (name or "Student").strip()
     safe_name = html.escape(user_display)
@@ -281,12 +318,14 @@ def build_verification_email_html(name, email, code, password):
     </table>
 </body>
 </html>"""
+
+
 def send_email(email, code, name=None, password=None):
     """Send modern 6-digit verification code email via SMTP with HTML and plain-text alternatives."""
-    sender_email = clean_env("SENDER_EMAIL")
-    sender_password = clean_env("SENDER_PASSWORD")
-    smtp_server = clean_env("SMTP_SERVER", "smtp.gmail.com")
-    port = 587
+    sender_email = SMTP_CONFIG["sender_email"]
+    sender_password = SMTP_CONFIG["sender_password"]
+    smtp_server = SMTP_CONFIG["server"]
+    port = SMTP_CONFIG["port"]
     if not sender_email or not sender_password:
         err = "SENDER_EMAIL or SENDER_PASSWORD is empty in your .env file."
         print("Error sending email:", err)
@@ -313,9 +352,13 @@ def send_email(email, code, name=None, password=None):
     except Exception as e:
         print("Error sending email:", e)
         return False, str(e)
+
+
 @app.route('/')
 def home():
     return render_template('home.html')
+
+
 @app.route('/signup', methods=['GET', 'POST'])
 def signup():
     if request.method == 'POST':
@@ -352,6 +395,8 @@ def signup():
         flash("Verification code sent! Please check your inbox.", "success")
         return redirect(url_for('verify_code'))
     return render_template('email_input.html')
+
+
 @app.route('/verify', methods=['GET', 'POST'])
 def verify_code():
     is_ajax = (
@@ -406,6 +451,8 @@ def verify_code():
             flash('Invalid verification code. Please try again.', 'error')
 
     return render_template('verify_code.html')
+
+
 @app.route('/resend', methods=['POST'])
 def resend_code():
     pending = session.get('pending_user')
@@ -436,6 +483,8 @@ def resend_code():
             return jsonify({'success': False, 'error': f"Failed to resend code: {error_msg}"}), 500
         flash(f"Failed to resend code: {error_msg}", "danger")
     return redirect(url_for('verify_code'))
+
+
 @app.route('/signin', methods=['GET', 'POST'])
 def signin():
     if request.method == 'POST':
@@ -473,12 +522,16 @@ def signin():
         flash("Incorrect email or password (or email not yet verified).", "danger")
         return redirect(url_for('signin'))
     return render_template('signin.html')
+
+
 @app.route('/logout')
 def logout():
     session.pop('email', None)
     session.pop('authenticated', None)
     flash("You have been logged out successfully.", "success")
     return redirect(url_for('signin'))
+
+
 @app.route('/index', methods=['GET', 'POST'])
 def index():
     is_ajax = (
@@ -543,5 +596,7 @@ def index():
                 return jsonify({'success': False, 'error': f"Error during prediction: {str(e)}"}), 400
             flash(f"Error during prediction: {e}", "danger")
     return render_template('index.html', predicted_gpa=predicted_gpa)
+
+
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5001)
