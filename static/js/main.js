@@ -323,14 +323,42 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     /* ---------- GPA rings: fill + count-up, then reveal text ---------- */
+    const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+
+    const revealWords = (el) => {
+        const text = (el.getAttribute('aria-label') || el.textContent).trim();
+        if (!text) return;
+        el.setAttribute('aria-label', text);
+        el.textContent = '';
+        el.classList.remove('is-revealed');
+
+        const frag = document.createDocumentFragment();
+        const words = text.split(/\s+/);
+        for (let i = 0; i < words.length; i++) {
+            const span = document.createElement('span');
+            span.className = 'reveal-word';
+            span.setAttribute('aria-hidden', 'true');
+            span.style.setProperty('--i', i);
+            span.textContent = words[i];
+            frag.append(span, ' ');
+        }
+        el.appendChild(frag);
+        el.dataset.split = '1';
+
+        requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('is-revealed')));
+    };
+    window.revealWords = revealWords;
+
     const animateRing = (valueEl) => {
         const target = parseFloat(valueEl.dataset.ringValue);
         const wrap = valueEl.closest('.ring-wrap');
-        const progress = wrap.querySelector('.ring-progress');
-        const card = wrap.parentElement;
+        const progress = wrap?.querySelector('.ring-progress');
+        const card = wrap?.parentElement;
+        if (!Number.isFinite(target) || !wrap || !progress || !card) return;
+
         const duration = reduceMotion ? 0 : 1600;
         const start = performance.now();
-        const ease = (t) => 1 - Math.pow(1 - t, 3);
+        let lastRendered = '';
 
         requestAnimationFrame(() => {
             progress.style.transitionDuration = `${duration}ms, 300ms`;
@@ -340,7 +368,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const tick = (now) => {
             const t = duration ? Math.min((now - start) / duration, 1) : 1;
-            valueEl.textContent = (target * ease(t)).toFixed(2);
+            const formatted = (target * easeOutCubic(t)).toFixed(2);
+            if (formatted !== lastRendered) {
+                lastRendered = formatted;
+                valueEl.textContent = formatted;
+            }
             if (t < 1) return requestAnimationFrame(tick);
             wrap.classList.add('is-done');
             card.querySelectorAll('.standing').forEach((s) => s.classList.add('is-visible'));
@@ -349,38 +381,19 @@ document.addEventListener('DOMContentLoaded', function () {
         requestAnimationFrame(tick);
     };
 
-    const revealWords = (el) => {
-        const text = (el.getAttribute('aria-label') || el.textContent).trim();
-        if (!text) return;
-        el.setAttribute('aria-label', text);
-        el.textContent = '';
-        el.classList.remove('is-revealed');
-
-        text.split(/\s+/).forEach((w, i) => {
-            const span = document.createElement('span');
-            span.className = 'reveal-word';
-            span.setAttribute('aria-hidden', 'true');
-            span.style.setProperty('--i', i);
-            span.textContent = w;
-            el.append(span, ' ');
-        });
-        el.dataset.split = '1';
-
-        requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('is-revealed')));
-    };
-    window.revealWords = revealWords;
-
     const rings = document.querySelectorAll('[data-ring-value]');
-    if ('IntersectionObserver' in window) {
-        const io = new IntersectionObserver((entries) => {
-            entries.forEach((entry) => {
-                if (!entry.isIntersecting) return;
-                io.unobserve(entry.target);
-                setTimeout(() => animateRing(entry.target), reduceMotion ? 0 : 450);
-            });
-        }, { threshold: 0.4 });
-        rings.forEach((r) => io.observe(r));
-    } else {
-        rings.forEach(animateRing);
+    if (rings.length) {
+        if ('IntersectionObserver' in window) {
+            const io = new IntersectionObserver((entries) => {
+                entries.forEach((entry) => {
+                    if (!entry.isIntersecting) return;
+                    io.unobserve(entry.target);
+                    setTimeout(() => animateRing(entry.target), reduceMotion ? 0 : 450);
+                });
+            }, { threshold: 0.4 });
+            rings.forEach((r) => io.observe(r));
+        } else {
+            rings.forEach(animateRing);
+        }
     }
 });
