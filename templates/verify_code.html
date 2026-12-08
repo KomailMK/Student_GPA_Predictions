@@ -44,57 +44,86 @@
 
 {% block extra_js %}
 <script>
-    (function () {
+    (() => {
         const resendForm = document.getElementById('resend-form');
         const resendBtn = document.getElementById('resend-btn');
+        if (!resendForm || !resendBtn) return;
 
-        if (resendForm && resendBtn) {
-            resendForm.addEventListener('submit', function (e) {
-                e.preventDefault();
-                resendBtn.disabled = true;
-                const originalHtml = resendBtn.innerHTML;
-                resendBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Sending…';
+        const originalHtml = resendBtn.innerHTML;
+        const SENDING_HTML = '<i class="fas fa-circle-notch fa-spin"></i> Sending…';
+        const COOLDOWN_MS = 30000;
+        const AJAX_HEADERS = Object.freeze({
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json'
+        });
 
-                fetch(resendForm.action, {
+        let inFlight = false;
+        let timerId = null;
+
+        const notify = (message, type) => {
+            if (window.showToast) {
+                window.showToast(message, type);
+            } else if (type === 'danger') {
+                alert(message);
+            }
+        };
+
+        const resetButton = () => {
+            if (timerId !== null) {
+                clearInterval(timerId);
+                timerId = null;
+            }
+            resendBtn.disabled = false;
+            resendBtn.innerHTML = originalHtml;
+        };
+
+        const startCooldown = () => {
+            if (timerId !== null) clearInterval(timerId);
+            const endTime = Date.now() + COOLDOWN_MS;
+            let lastShown = Math.ceil(COOLDOWN_MS / 1000);
+            resendBtn.textContent = `Resend in ${lastShown}s`;
+
+            timerId = setInterval(() => {
+                const remaining = Math.ceil((endTime - Date.now()) / 1000);
+                if (remaining <= 0) {
+                    resetButton();
+                } else if (remaining !== lastShown) {
+                    lastShown = remaining;
+                    resendBtn.textContent = `Resend in ${remaining}s`;
+                }
+            }, 1000);
+        };
+
+        resendForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (inFlight || resendBtn.disabled) return;
+
+            inFlight = true;
+            resendBtn.disabled = true;
+            resendBtn.innerHTML = SENDING_HTML;
+
+            try {
+                const res = await fetch(resendForm.action, {
                     method: 'POST',
-                    headers: {
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'Accept': 'application/json'
-                    }
-                })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.success) {
-                        if (window.showToast) {
-                            window.showToast(data.message || 'Verification code resent! Check your inbox.', 'success');
-                        }
-                        let countdown = 30;
-                        resendBtn.textContent = `Resend in ${countdown}s`;
-                        const timer = setInterval(() => {
-                            countdown--;
-                            if (countdown <= 0) {
-                                clearInterval(timer);
-                                resendBtn.disabled = false;
-                                resendBtn.innerHTML = originalHtml;
-                            } else {
-                                resendBtn.textContent = `Resend in ${countdown}s`;
-                            }
-                        }, 1000);
-                    } else {
-                        throw new Error(data.error || 'Failed to resend code');
-                    }
-                })
-                .catch(err => {
-                    if (window.showToast) {
-                        window.showToast(err.message || 'Failed to resend code.', 'danger');
-                    } else {
-                        alert(err.message || 'Failed to resend code.');
-                    }
-                    resendBtn.disabled = false;
-                    resendBtn.innerHTML = originalHtml;
+                    headers: AJAX_HEADERS
                 });
-            });
-        }
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || 'Failed to resend code');
+                }
+                notify(data.message || 'Verification code resent! Check your inbox.', 'success');
+                startCooldown();
+            } catch (err) {
+                notify(err.message || 'Failed to resend code.', 'danger');
+                resetButton();
+            } finally {
+                inFlight = false;
+            }
+        });
+
+        window.addEventListener('pagehide', () => {
+            if (timerId !== null) resetButton();
+        });
     })();
 </script>
 {% endblock %}
