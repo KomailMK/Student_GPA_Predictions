@@ -21,7 +21,7 @@
                 <label for="name">Full name</label>
                 <div class="input-wrap">
                     <i class="fas fa-user input-icon"></i>
-                    <input type="text" id="name" name="name" class="form-input" placeholder="Your Name" autocomplete="name" required>
+                    <input type="text" id="name" name="name" class="form-input" placeholder="Your Name" autocomplete="name" autocapitalize="words" spellcheck="false" autofocus required>
                 </div>
                 <p class="field-error" aria-live="polite"></p>
             </div>
@@ -29,7 +29,7 @@
                 <label for="email">Email address</label>
                 <div class="input-wrap">
                     <i class="fas fa-envelope input-icon"></i>
-                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" autocomplete="email" required>
+                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required>
                 </div>
                 <p class="field-error" aria-live="polite"></p>
             </div>
@@ -37,7 +37,7 @@
                 <label for="password">Password</label>
                 <div class="input-wrap">
                     <i class="fas fa-lock input-icon"></i>
-                    <input type="password" id="password" name="password" class="form-input" placeholder="Create a strong password" autocomplete="new-password" required data-strength>
+                    <input type="password" id="password" name="password" class="form-input" placeholder="Create a strong password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required data-strength>
                     <button type="button" class="password-toggle" aria-label="Show password">
                         <i class="fas fa-eye"></i>
                     </button>
