@@ -2,12 +2,17 @@
 {% from 'partials/auth_aside.html' import auth_aside %}
 {% block title %}Sign In! GPA Predictor{% endblock %}
 {% block content %}
+{% set aside_highlights = [
+    ('fa-bolt', 'Instant GPA forecasts'),
+    ('fa-sliders', 'Try out "what if" scenarios'),
+    ('fa-lock', 'Your data stays private')
+] %}
 <section class="auth-shell">
     {{ auth_aside(
         'Good to see you again',
         'Welcome <em>back</em>.',
         'Pick up right where you left off and check in on how your semester is shaping up.',
-        [('fa-bolt', 'Instant GPA forecasts'), ('fa-sliders', 'Try out "what if" scenarios'), ('fa-lock', 'Your data stays private')],
+        aside_highlights,
         'The secret of getting ahead is getting started.',
         'Mark Twain'
     ) }}
@@ -17,12 +22,12 @@
             <h1 id="signin-heading">Sign in</h1>
             <p>Enter your details to open your GPA workspace.</p>
         </div>
-        <form action="{{ url_for('signin') }}" method="POST" class="auth-form js-validate" aria-labelledby="signin-heading" novalidate>
+        <form id="signin-form" action="{{ url_for('signin') }}" method="POST" class="auth-form js-validate" aria-labelledby="signin-heading" novalidate>
             <div class="field">
                 <label for="email">Email address</label>
                 <div class="input-wrap">
                     <i class="fas fa-envelope input-icon" aria-hidden="true"></i>
-                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" aria-describedby="email-error" autofocus required>
+                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" maxlength="255" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" aria-describedby="email-error" autofocus required>
                 </div>
                 <p id="email-error" class="field-error" aria-live="polite"></p>
             </div>
@@ -40,7 +45,7 @@
 
             {% include 'partials/form_errors.html' %}
 
-            <button type="submit" class="btn btn-primary btn-lg btn-block">Sign in <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+            <button type="submit" id="signin-submit" class="btn btn-primary btn-lg btn-block">Sign in <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
         </form>
 
         <p class="auth-footer">
