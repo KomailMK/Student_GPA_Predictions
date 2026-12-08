@@ -2,12 +2,17 @@
 {% from 'partials/auth_aside.html' import auth_aside %}
 {% block title %}Create Account! GPA Predictor{% endblock %}
 {% block content %}
+{% set aside_highlights = [
+    ('fa-envelope-circle-check', 'Quick email verification'),
+    ('fa-fingerprint', 'Credentials hashed with SHA-256'),
+    ('fa-chart-simple', 'Unlimited predictions')
+] %}
 <section class="auth-shell">
     {{ auth_aside(
         'Join in under a minute',
         'Your semester, <em>forecasted</em>.',
         'Create a free account to get personalised GPA predictions and see which habits move the needle.',
-        [('fa-envelope-circle-check', 'Quick email verification'), ('fa-fingerprint', 'Credentials hashed with SHA-256'), ('fa-chart-simple', 'Unlimited predictions')],
+        aside_highlights,
         'Success is the sum of small efforts, repeated day in and day out.',
         'Robert Collier'
     ) }}
@@ -16,12 +21,12 @@
             <h1 id="signup-heading">Create account</h1>
             <p>We'll send a 6-digit code to verify your email.</p>
         </div>
-        <form action="{{ url_for('signup') }}" method="POST" class="auth-form js-validate" aria-labelledby="signup-heading" novalidate>
+        <form id="signup-form" action="{{ url_for('signup') }}" method="POST" class="auth-form js-validate" aria-labelledby="signup-heading" novalidate>
             <div class="field">
                 <label for="name">Full name</label>
                 <div class="input-wrap">
                     <i class="fas fa-user input-icon" aria-hidden="true"></i>
-                    <input type="text" id="name" name="name" class="form-input" placeholder="Your Name" autocomplete="name" autocapitalize="words" spellcheck="false" aria-describedby="name-error" autofocus required>
+                    <input type="text" id="name" name="name" class="form-input" placeholder="Your Name" maxlength="255" autocomplete="name" autocapitalize="words" spellcheck="false" aria-describedby="name-error" autofocus required>
                 </div>
                 <p id="name-error" class="field-error" aria-live="polite"></p>
             </div>
@@ -29,7 +34,7 @@
                 <label for="email">Email address</label>
                 <div class="input-wrap">
                     <i class="fas fa-envelope input-icon" aria-hidden="true"></i>
-                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" aria-describedby="email-error" required>
+                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" maxlength="255" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" aria-describedby="email-error" required>
                 </div>
                 <p id="email-error" class="field-error" aria-live="polite"></p>
             </div>
@@ -49,7 +54,7 @@
                 <p id="password-error" class="field-error" aria-live="polite"></p>
             </div>
             {% include 'partials/form_errors.html' %}
-            <button type="submit" class="btn btn-primary btn-lg btn-block">Create account <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+            <button type="submit" id="signup-submit" class="btn btn-primary btn-lg btn-block">Create account <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
         </form>
         <p class="auth-footer">
             Already registered? <a href="{{ url_for('signin') }}" class="link-underline">Sign in</a>
