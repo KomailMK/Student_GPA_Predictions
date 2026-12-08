@@ -64,16 +64,65 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /* ---------- Toasts (success / info) ---------- */
-    document.querySelectorAll('.toast').forEach((toast, i) => {
+    /* ---------- Toasts (shared lifecycle + dynamic helper) ---------- */
+    const bindToast = (toast, delayMs) => {
+        let dismissed = false;
         const dismiss = () => {
+            if (dismissed) return;
+            dismissed = true;
+            clearTimeout(timerId);
             toast.classList.add('is-leaving');
+            if (reduceMotion || getComputedStyle(toast).animationName === 'none') {
+                toast.remove();
+                return;
+            }
             toast.addEventListener('animationend', () => toast.remove(), { once: true });
         };
+        const timerId = setTimeout(dismiss, delayMs);
+        toast.querySelector('.toast-close')?.addEventListener('click', dismiss, { once: true });
+    };
+
+    document.querySelectorAll('.toast').forEach((toast, i) => {
         toast.style.animationDelay = `${i * 120}ms`;
-        toast.querySelector('.toast-close').addEventListener('click', dismiss);
-        setTimeout(dismiss, 4500 + i * 120);
+        bindToast(toast, 4500 + i * 120);
     });
+
+    let toastStack = null;
+    window.showToast = function (message, type = 'success') {
+        if (!toastStack || !toastStack.isConnected) {
+            toastStack = document.querySelector('.toast-stack');
+            if (!toastStack) {
+                toastStack = document.createElement('div');
+                toastStack.className = 'toast-stack';
+                toastStack.setAttribute('aria-live', 'polite');
+                document.body.appendChild(toastStack);
+            }
+        }
+        const isError = type === 'error' || type === 'danger';
+        const toast = document.createElement('div');
+        toast.className = `toast ${isError ? 'toast-error' : 'toast-success'}`;
+        toast.setAttribute('role', 'status');
+
+        const iconWrap = document.createElement('span');
+        iconWrap.className = 'toast-icon';
+        iconWrap.innerHTML = `<i class="fas ${isError ? 'fa-circle-exclamation' : 'fa-circle-check'}"></i>`;
+
+        const textEl = document.createElement('p');
+        textEl.textContent = String(message ?? '');
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'toast-close';
+        closeBtn.setAttribute('aria-label', 'Dismiss');
+        closeBtn.innerHTML = '<i class="fas fa-xmark"></i>';
+
+        const progress = document.createElement('span');
+        progress.className = 'toast-progress';
+
+        toast.append(iconWrap, textEl, closeBtn, progress);
+        bindToast(toast, 4500);
+        toastStack.appendChild(toast);
+    };
 
     /* ---------- Cursor spotlight on cards ---------- */
     document.querySelectorAll('.spotlight').forEach((el) => {
@@ -213,34 +262,6 @@ document.addEventListener('DOMContentLoaded', function () {
             btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> <span>Please wait…</span>';
         });
     });
-
-    /* ---------- Dynamic Toast Helper ---------- */
-    window.showToast = function (message, type = 'success') {
-        let stack = document.querySelector('.toast-stack');
-        if (!stack) {
-            stack = document.createElement('div');
-            stack.className = 'toast-stack';
-            stack.setAttribute('aria-live', 'polite');
-            document.body.appendChild(stack);
-        }
-        const isError = type === 'error' || type === 'danger';
-        const toast = document.createElement('div');
-        toast.className = `toast ${isError ? 'toast-error' : 'toast-success'}`;
-        toast.setAttribute('role', 'status');
-        toast.innerHTML = `
-            <span class="toast-icon"><i class="fas ${isError ? 'fa-circle-exclamation' : 'fa-circle-check'}"></i></span>
-            <p>${message}</p>
-            <button type="button" class="toast-close" aria-label="Dismiss"><i class="fas fa-xmark"></i></button>
-            <span class="toast-progress"></span>
-        `;
-        const dismiss = () => {
-            toast.classList.add('is-leaving');
-            toast.addEventListener('animationend', () => toast.remove(), { once: true });
-        };
-        toast.querySelector('.toast-close').addEventListener('click', dismiss);
-        setTimeout(dismiss, 4500);
-        stack.appendChild(toast);
-    };
 
     /* ---------- GPA rings: fill + count-up, then reveal text ---------- */
     const animateRing = (valueEl) => {
