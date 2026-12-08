@@ -1,9 +1,10 @@
 document.addEventListener('DOMContentLoaded', function () {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const mobileMq = window.matchMedia('(max-width: 960px)');
 
     /* ---------- Scroll animations (AOS) ---------- */
     // Sideways slides start ~100px off-screen, which causes horizontal overflow on phones.
-    if (window.matchMedia('(max-width: 960px)').matches) {
+    if (mobileMq.matches) {
         document.querySelectorAll('[data-aos^="fade-left"], [data-aos^="fade-right"]').forEach((el) => {
             el.setAttribute('data-aos', 'fade-up');
         });
@@ -20,24 +21,47 @@ document.addEventListener('DOMContentLoaded', function () {
 
     /* ---------- Navbar: shrink on scroll ---------- */
     const navbar = document.getElementById('navbar');
-    const onScroll = () => navbar && navbar.classList.toggle('scrolled', window.scrollY > 24);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
+    if (navbar) {
+        let isScrolled = null;
+        let scrollRaf = 0;
+        const updateNavbar = () => {
+            scrollRaf = 0;
+            const nextScrolled = window.scrollY > 24;
+            if (nextScrolled !== isScrolled) {
+                isScrolled = nextScrolled;
+                navbar.classList.toggle('scrolled', nextScrolled);
+            }
+        };
+        updateNavbar();
+        window.addEventListener('scroll', () => {
+            if (!scrollRaf) scrollRaf = requestAnimationFrame(updateNavbar);
+        }, { passive: true });
+    }
 
     /* ---------- Mobile drawer ---------- */
     const menuToggle = document.getElementById('menu-toggle');
     const drawer = document.getElementById('mobile-drawer');
-    const setDrawer = (open) => {
-        document.body.classList.toggle('drawer-open', open);
-        menuToggle.setAttribute('aria-expanded', String(open));
-        menuToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-        drawer.setAttribute('aria-hidden', String(!open));
-    };
     if (menuToggle && drawer) {
-        menuToggle.addEventListener('click', () => setDrawer(!document.body.classList.contains('drawer-open')));
-        drawer.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setDrawer(false)));
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawer(false); });
-        window.addEventListener('resize', () => { if (window.innerWidth > 960) setDrawer(false); });
+        let isDrawerOpen = document.body.classList.contains('drawer-open');
+        const setDrawer = (open) => {
+            if (open === isDrawerOpen) return;
+            isDrawerOpen = open;
+            document.body.classList.toggle('drawer-open', open);
+            menuToggle.setAttribute('aria-expanded', String(open));
+            menuToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+            drawer.setAttribute('aria-hidden', String(!open));
+        };
+
+        menuToggle.addEventListener('click', () => setDrawer(!isDrawerOpen));
+        drawer.addEventListener('click', (e) => {
+            if (e.target.closest('a')) setDrawer(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && isDrawerOpen) setDrawer(false);
+        });
+        mobileMq.addEventListener('change', (e) => {
+            if (!e.matches) setDrawer(false);
+        });
     }
 
     /* ---------- Toasts (success / info) ---------- */
@@ -53,11 +77,20 @@ document.addEventListener('DOMContentLoaded', function () {
 
     /* ---------- Cursor spotlight on cards ---------- */
     document.querySelectorAll('.spotlight').forEach((el) => {
-        el.addEventListener('pointermove', (e) => {
+        let rafId = 0;
+        let clientX = 0;
+        let clientY = 0;
+        const updateSpotlight = () => {
+            rafId = 0;
             const r = el.getBoundingClientRect();
-            el.style.setProperty('--mx', `${e.clientX - r.left}px`);
-            el.style.setProperty('--my', `${e.clientY - r.top}px`);
-        });
+            el.style.setProperty('--mx', `${clientX - r.left}px`);
+            el.style.setProperty('--my', `${clientY - r.top}px`);
+        };
+        el.addEventListener('pointermove', (e) => {
+            clientX = e.clientX;
+            clientY = e.clientY;
+            if (!rafId) rafId = requestAnimationFrame(updateSpotlight);
+        }, { passive: true });
     });
 
     /* ---------- Password visibility ---------- */
