@@ -62,3 +62,48 @@
     </div>
 </section>
 {% endblock %}
+
+{% block extra_js %}
+<script>
+    (() => {
+        const form = document.getElementById('signup-form');
+        const nameInput = document.getElementById('name');
+        const emailInput = document.getElementById('email');
+        const passwordInput = document.getElementById('password');
+        const submitBtn = document.getElementById('signup-submit');
+        const toggleBtn = form ? form.querySelector('.password-toggle') : null;
+
+        const trimField = (input) => {
+            if (!input) return;
+            const trimmed = input.value.trim();
+            if (input.value !== trimmed) input.value = trimmed;
+        };
+
+        [nameInput, emailInput].forEach((input) => {
+            if (input) input.addEventListener('blur', () => trimField(input));
+        });
+
+        if (toggleBtn && passwordInput) {
+            toggleBtn.addEventListener('click', () => {
+                queueMicrotask(() => {
+                    const isVisible = passwordInput.type === 'text';
+                    toggleBtn.setAttribute('aria-pressed', String(isVisible));
+                });
+            });
+        }
+
+        if (form && submitBtn) {
+            form.addEventListener('submit', (e) => {
+                trimField(nameInput);
+                trimField(emailInput);
+                if (e.defaultPrevented) return;
+                submitBtn.disabled = true;
+            });
+
+            window.addEventListener('pagehide', () => {
+                submitBtn.disabled = false;
+            });
+        }
+    })();
+</script>
+{% endblock %}
