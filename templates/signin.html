@@ -54,3 +54,43 @@
     </div>
 </section>
 {% endblock %}
+
+{% block extra_js %}
+<script>
+    (() => {
+        const form = document.getElementById('signin-form');
+        const emailInput = document.getElementById('email');
+        const passwordInput = document.getElementById('password');
+        const submitBtn = document.getElementById('signin-submit');
+        const toggleBtn = form ? form.querySelector('.password-toggle') : null;
+
+        if (emailInput) {
+            emailInput.addEventListener('blur', () => {
+                const trimmed = emailInput.value.trim();
+                if (emailInput.value !== trimmed) emailInput.value = trimmed;
+            });
+        }
+
+        if (toggleBtn && passwordInput) {
+            toggleBtn.addEventListener('click', () => {
+                queueMicrotask(() => {
+                    const isVisible = passwordInput.type === 'text';
+                    toggleBtn.setAttribute('aria-pressed', String(isVisible));
+                });
+            });
+        }
+
+        if (form && submitBtn) {
+            form.addEventListener('submit', (e) => {
+                if (emailInput) emailInput.value = emailInput.value.trim();
+                if (e.defaultPrevented) return;
+                submitBtn.disabled = true;
+            });
+
+            window.addEventListener('pagehide', () => {
+                submitBtn.disabled = false;
+            });
+        }
+    })();
+</script>
+{% endblock %}
