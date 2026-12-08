@@ -14,33 +14,33 @@
 
     <div class="auth-card" data-aos="fade-left" data-aos-delay="100">
         <div class="auth-header">
-            <h1>Sign in</h1>
+            <h1 id="signin-heading">Sign in</h1>
             <p>Enter your details to open your GPA workspace.</p>
         </div>
-        <form action="{{ url_for('signin') }}" method="POST" class="auth-form js-validate" novalidate>
+        <form action="{{ url_for('signin') }}" method="POST" class="auth-form js-validate" aria-labelledby="signin-heading" novalidate>
             <div class="field">
                 <label for="email">Email address</label>
                 <div class="input-wrap">
-                    <i class="fas fa-envelope input-icon"></i>
-                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" autofocus required>
+                    <i class="fas fa-envelope input-icon" aria-hidden="true"></i>
+                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" aria-describedby="email-error" autofocus required>
                 </div>
-                <p class="field-error" aria-live="polite"></p>
+                <p id="email-error" class="field-error" aria-live="polite"></p>
             </div>
             <div class="field">
                 <label for="password">Password</label>
                 <div class="input-wrap">
-                    <i class="fas fa-lock input-icon"></i>
-                    <input type="password" id="password" name="password" class="form-input" placeholder="Enter your password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
-                    <button type="button" class="password-toggle" aria-label="Show password">
-                        <i class="fas fa-eye"></i>
+                    <i class="fas fa-lock input-icon" aria-hidden="true"></i>
+                    <input type="password" id="password" name="password" class="form-input" placeholder="Enter your password" autocomplete="current-password" autocapitalize="none" spellcheck="false" aria-describedby="password-error" required>
+                    <button type="button" class="password-toggle" aria-label="Show password" aria-controls="password" aria-pressed="false">
+                        <i class="fas fa-eye" aria-hidden="true"></i>
                     </button>
                 </div>
-                <p class="field-error" aria-live="polite"></p>
+                <p id="password-error" class="field-error" aria-live="polite"></p>
             </div>
 
             {% include 'partials/form_errors.html' %}
 
-            <button type="submit" class="btn btn-primary btn-lg btn-block">Sign in <i class="fas fa-arrow-right"></i></button>
+            <button type="submit" class="btn btn-primary btn-lg btn-block">Sign in <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
         </form>
 
         <p class="auth-footer">
