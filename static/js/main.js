@@ -144,32 +144,50 @@ document.addEventListener('DOMContentLoaded', function () {
 
     /* ---------- Password visibility ---------- */
     document.querySelectorAll('.password-toggle').forEach((btn) => {
-        btn.addEventListener('click', function () {
-            const input = this.parentElement.querySelector('input');
-            const icon = this.querySelector('i');
+        const input = btn.parentElement?.querySelector('input');
+        const icon = btn.querySelector('i');
+        if (!input || !icon) return;
+        btn.addEventListener('click', () => {
             const show = input.type === 'password';
             input.type = show ? 'text' : 'password';
             icon.classList.toggle('fa-eye', !show);
             icon.classList.toggle('fa-eye-slash', show);
-            this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
         });
     });
 
     /* ---------- Password strength (informational only) ---------- */
+    const STRENGTH_HINTS = [
+        'Use 8+ characters with a mix of letters, numbers & symbols',
+        'Weak',
+        'Okay',
+        'Good',
+        'Strong'
+    ];
+    const UPPER_RE = /[A-Z]/;
+    const LOWER_RE = /[a-z]/;
+    const DIGIT_RE = /\d/;
+    const SPECIAL_RE = /[^A-Za-z0-9]/;
+
     document.querySelectorAll('input[data-strength]').forEach((input) => {
-        const meter = input.closest('.field').querySelector('.strength');
-        const label = meter.querySelector('.strength-label');
-        const hints = ['Use 8+ characters with a mix of letters, numbers & symbols', 'Weak', 'Okay', 'Good', 'Strong'];
+        const meter = input.closest('.field')?.querySelector('.strength');
+        const label = meter?.querySelector('.strength-label');
+        if (!meter || !label) return;
+        let lastScore = -1;
         input.addEventListener('input', () => {
             const v = input.value;
             let score = 0;
-            if (v.length >= 8) score++;
-            if (/[A-Z]/.test(v) && /[a-z]/.test(v)) score++;
-            if (/\d/.test(v)) score++;
-            if (/[^A-Za-z0-9]/.test(v)) score++;
-            if (v && score === 0) score = 1;
-            meter.dataset.score = v ? score : 0;
-            label.textContent = hints[v ? score : 0];
+            if (v) {
+                if (v.length >= 8) score++;
+                if (UPPER_RE.test(v) && LOWER_RE.test(v)) score++;
+                if (DIGIT_RE.test(v)) score++;
+                if (SPECIAL_RE.test(v)) score++;
+                if (score === 0) score = 1;
+            }
+            if (score === lastScore) return;
+            lastScore = score;
+            meter.dataset.score = score;
+            label.textContent = STRENGTH_HINTS[score];
         });
     });
 
@@ -177,89 +195,130 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.otp-group').forEach((group) => {
         const boxes = [...group.querySelectorAll('.otp-box')];
         const hidden = document.getElementById(group.dataset.otpTarget);
+        if (!boxes.length || !hidden) return;
+        const boxIndex = new Map(boxes.map((b, i) => [b, i]));
+
         const sync = () => {
-            hidden.value = boxes.map((b) => b.value).join('');
-            boxes.forEach((b) => b.classList.toggle('filled', !!b.value));
+            let code = '';
+            for (let i = 0; i < boxes.length; i++) {
+                const val = boxes[i].value;
+                code += val;
+                boxes[i].classList.toggle('filled', val.length > 0);
+            }
+            hidden.value = code;
         };
         const fillFrom = (start, digits) => {
-            digits.split('').forEach((d, k) => { if (boxes[start + k]) boxes[start + k].value = d; });
+            const limit = Math.min(digits.length, boxes.length - start);
+            for (let k = 0; k < limit; k++) boxes[start + k].value = digits[k];
             sync();
             boxes[Math.min(start + digits.length, boxes.length - 1)].focus();
         };
 
-        boxes.forEach((box, i) => {
-            box.addEventListener('input', () => {
-                const digits = box.value.replace(/\D/g, '');
-                box.value = '';
-                if (digits) fillFrom(i, digits.slice(0, boxes.length - i));
-                else sync();
-            });
-            box.addEventListener('keydown', (e) => {
-                if (e.key === 'Backspace' && !box.value && i > 0) {
-                    boxes[i - 1].value = '';
-                    boxes[i - 1].focus();
-                    sync();
-                    e.preventDefault();
-                } else if (e.key === 'ArrowLeft' && i > 0) boxes[i - 1].focus();
-                else if (e.key === 'ArrowRight' && i < boxes.length - 1) boxes[i + 1].focus();
-            });
-            box.addEventListener('paste', (e) => {
+        group.addEventListener('input', (e) => {
+            const i = boxIndex.get(e.target);
+            if (i === undefined) return;
+            const digits = e.target.value.replace(/\D/g, '');
+            e.target.value = '';
+            if (digits) fillFrom(i, digits.slice(0, boxes.length - i));
+            else sync();
+        });
+        group.addEventListener('keydown', (e) => {
+            const i = boxIndex.get(e.target);
+            if (i === undefined) return;
+            if (e.key === 'Backspace' && !e.target.value && i > 0) {
+                boxes[i - 1].value = '';
+                boxes[i - 1].focus();
+                sync();
                 e.preventDefault();
-                const digits = (e.clipboardData.getData('text') || '').replace(/\D/g, '');
-                if (digits) fillFrom(i, digits.slice(0, boxes.length - i));
-            });
-            box.addEventListener('focus', () => box.select());
+            } else if (e.key === 'ArrowLeft' && i > 0) {
+                boxes[i - 1].focus();
+            } else if (e.key === 'ArrowRight' && i < boxes.length - 1) {
+                boxes[i + 1].focus();
+            }
+        });
+        group.addEventListener('paste', (e) => {
+            const i = boxIndex.get(e.target);
+            if (i === undefined) return;
+            e.preventDefault();
+            const digits = (e.clipboardData.getData('text') || '').replace(/\D/g, '');
+            if (digits) fillFrom(i, digits.slice(0, boxes.length - i));
+        });
+        group.addEventListener('focusin', (e) => {
+            if (boxIndex.has(e.target)) e.target.select();
         });
     });
 
     /* ---------- Inline client-side validation ---------- */
-    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const validateField = (input) => {
-        const field = input.closest('.field');
-        const errorEl = field.querySelector('.field-error');
-        const label = (field.querySelector('label')?.textContent || 'this field').trim().toLowerCase();
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const OTP_RE = /^\d{6}$/;
+
+    const validateMeta = (meta) => {
+        const { input, field, errorEl, label, isOtp } = meta;
         const v = input.value.trim();
         let msg = '';
 
-        if (input.hasAttribute('data-otp')) {
-            if (!/^\d{6}$/.test(v)) msg = 'Please enter all 6 digits of your code.';
+        if (isOtp) {
+            if (!OTP_RE.test(v)) msg = 'Please enter all 6 digits of your code.';
         } else if (input.required && !v) {
             msg = `Please enter your ${label}.`;
-        } else if (input.type === 'email' && !emailRe.test(v)) {
+        } else if (input.type === 'email' && !EMAIL_RE.test(v)) {
             msg = 'That email doesn\u2019t look quite right — try name@example.com.';
         }
 
         field.classList.toggle('has-error', !!msg);
-        errorEl.textContent = msg;
+        if (errorEl) errorEl.textContent = msg;
         return !msg;
     };
 
     document.querySelectorAll('form.js-validate').forEach((form) => {
-        const inputs = [...form.querySelectorAll('input[required]')];
+        const metas = [];
+        const targetToMeta = new Map();
+        const submitBtn = form.querySelector('button[type="submit"]');
 
-        inputs.forEach((input) => {
+        form.querySelectorAll('input[required]').forEach((input) => {
             const field = input.closest('.field');
-            const watch = input.type === 'hidden' ? field.querySelectorAll('.otp-box') : [input];
-            watch.forEach((el) => {
-                el.addEventListener('input', () => { if (field.classList.contains('has-error')) validateField(input); });
-                if (input.type !== 'hidden') el.addEventListener('blur', () => { if (input.value) validateField(input); });
-            });
+            if (!field) return;
+            const meta = {
+                input,
+                field,
+                errorEl: field.querySelector('.field-error'),
+                label: (field.querySelector('label')?.textContent || 'this field').trim().toLowerCase(),
+                isOtp: input.hasAttribute('data-otp')
+            };
+            metas.push(meta);
+            if (input.type === 'hidden') {
+                field.querySelectorAll('.otp-box').forEach((box) => targetToMeta.set(box, meta));
+            } else {
+                targetToMeta.set(input, meta);
+            }
+        });
+
+        form.addEventListener('input', (e) => {
+            const meta = targetToMeta.get(e.target);
+            if (meta && meta.field.classList.contains('has-error')) validateMeta(meta);
+        });
+        form.addEventListener('focusout', (e) => {
+            const meta = targetToMeta.get(e.target);
+            if (meta && meta.input.type !== 'hidden' && e.target.value) validateMeta(meta);
         });
 
         form.addEventListener('submit', (e) => {
-            const results = inputs.map(validateField);
-            if (results.includes(false)) {
+            let firstBad = null;
+            for (let i = 0; i < metas.length; i++) {
+                if (!validateMeta(metas[i]) && !firstBad) firstBad = metas[i].field;
+            }
+            if (firstBad) {
                 e.preventDefault();
-                const firstBad = form.querySelector('.field.has-error');
                 firstBad.classList.remove('shake');
                 void firstBad.offsetWidth;
                 firstBad.classList.add('shake');
                 (firstBad.querySelector('.otp-box:not(.filled)') || firstBad.querySelector('input:not([type=hidden])'))?.focus();
                 return;
             }
-            const btn = form.querySelector('button[type="submit"]');
-            btn.classList.add('is-loading');
-            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> <span>Please wait…</span>';
+            if (submitBtn) {
+                submitBtn.classList.add('is-loading');
+                submitBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> <span>Please wait…</span>';
+            }
         });
     });
 
