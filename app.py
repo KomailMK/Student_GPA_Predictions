@@ -4,7 +4,6 @@ import random
 import smtplib
 import hashlib
 from email.message import EmailMessage
-from pathlib import Path
 
 import joblib
 import numpy as np
@@ -17,11 +16,6 @@ from flask import Flask, request, render_template, redirect, url_for, session, f
 
 # Force reload of .env file
 load_dotenv(override=True)
-
-BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "models" / "final_gpa_model.pkl"
-DATA_CSV_PATH = BASE_DIR / "others" / "student_performance_data.csv"
-LEGACY_USERS_PATH = BASE_DIR / "users.txt"
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "your_secret_key")
@@ -42,42 +36,37 @@ def clean_env(key, default=""):
     return val
 
 
-# Precompute DB and SMTP configs once at startup instead of parsing env vars on every request
-DB_NAME = clean_env("MYSQL_DB", "gpa_predictor")
-DB_BASE_CONFIG = {
-    "host": clean_env("MYSQL_HOST", "localhost"),
-    "port": int(clean_env("MYSQL_PORT", "3306")),
-    "user": clean_env("MYSQL_USER", "root"),
-    "password": clean_env("MYSQL_PASSWORD", ""),
-    "charset": "utf8mb4",
-    "autocommit": True,
-    "connect_timeout": 10,
-    "read_timeout": 10,
-    "write_timeout": 10,
-    "cursorclass": pymysql.cursors.DictCursor,
-}
-SMTP_CONFIG = {
-    "sender_email": clean_env("SENDER_EMAIL"),
-    "sender_password": clean_env("SENDER_PASSWORD"),
-    "server": clean_env("SMTP_SERVER", "smtp.gmail.com"),
-    "port": int(clean_env("SMTP_PORT", "587")),
-}
-
-
 def get_db_connection(include_db=True):
-    """Create and return a MySQL connection using cached startup configuration."""
+    """Create and return a MySQL connection using configuration from environment variables."""
+    host = clean_env("MYSQL_HOST", "localhost")
+    port = int(clean_env("MYSQL_PORT", "3306"))
+    user = clean_env("MYSQL_USER", "root")
+    password = clean_env("MYSQL_PASSWORD", "")
+    db_name = clean_env("MYSQL_DB", "gpa_predictor")
+
+    conn_params = {
+        "host": host,
+        "port": port,
+        "user": user,
+        "password": password,
+        "charset": "utf8mb4",
+        "autocommit": True,
+        "cursorclass": pymysql.cursors.DictCursor
+    }
     if include_db:
-        return pymysql.connect(database=DB_NAME, **DB_BASE_CONFIG)
-    return pymysql.connect(**DB_BASE_CONFIG)
+        conn_params["database"] = db_name
+
+    return pymysql.connect(**conn_params)
 
 
 def init_db():
     """Ensure the MySQL database and users table exist, and perform one-time migration if legacy users.txt exists."""
+    db_name = clean_env("MYSQL_DB", "gpa_predictor")
     try:
         # Step 1: Ensure database exists
         conn_server = get_db_connection(include_db=False)
         with conn_server.cursor() as cur:
-            cur.execute(f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
+            cur.execute(f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
         conn_server.close()
 
         # Step 2: Ensure users table exists
@@ -94,12 +83,13 @@ def init_db():
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     INDEX idx_hashed_email (hashed_email),
                     INDEX idx_email (email)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci;
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
             """)
+
             # Step 3: Optional one-time migration if legacy users.txt exists
-            if LEGACY_USERS_PATH.exists():
+            if os.path.exists('users.txt'):
                 try:
-                    with open(LEGACY_USERS_PATH, 'r', encoding='utf-8') as f:
+                    with open('users.txt', 'r') as f:
                         for line in f:
                             parts = [p.strip() for p in line.strip().split(',') if p.strip()]
                             if len(parts) >= 3:
@@ -110,6 +100,7 @@ def init_db():
                                 """, ('Legacy User', 'legacy@user.local', h_name, h_email, h_pwd))
                 except Exception as mig_err:
                     print(f"Notice: legacy users.txt migration skipped ({mig_err}).")
+
         conn_db.close()
         print("MySQL database and 'users' table verified successfully.")
     except Exception as e:
@@ -122,11 +113,14 @@ init_db()
 
 def load_or_repair_model():
     """Load the GPA model and patch/retrain if a scikit-learn version mismatch occurs."""
-    loaded_model = joblib.load(MODEL_PATH)
+    model_path = 'models/final_gpa_model.pkl'
+    loaded_model = joblib.load(model_path)
+
     if hasattr(loaded_model, 'named_steps') and 'imputer' in loaded_model.named_steps:
         imputer = loaded_model.named_steps['imputer']
         if not hasattr(imputer, '_fill_dtype'):
             imputer._fill_dtype = getattr(imputer, '_fit_dtype', np.dtype('float64'))
+
     try:
         test_df = pd.DataFrame([[80.0, 10.0, 3.0, 75.0, 7.0]], columns=FEATURE_COLUMNS)
         loaded_model.predict(test_df)
@@ -138,20 +132,23 @@ def load_or_repair_model():
         from sklearn.preprocessing import MinMaxScaler
         from sklearn.ensemble import RandomForestRegressor
         from sklearn.model_selection import train_test_split
-        data = pd.read_csv(DATA_CSV_PATH)
+
+        data = pd.read_csv('others/student_performance_data.csv')
         for col in FEATURE_COLUMNS + ['final_gpa']:
             data[col] = data[col].fillna(data[col].mean())
+
         X = data[FEATURE_COLUMNS]
         y = data['final_gpa']
         X_train, _, y_train, _ = train_test_split(X, y, test_size=0.2, random_state=42)
+
         pipeline = Pipeline([
             ('imputer', SimpleImputer(strategy='mean')),
             ('scaler', MinMaxScaler()),
             ('model', RandomForestRegressor(n_estimators=120, max_depth=16, min_samples_leaf=2, random_state=42))
         ])
         pipeline.fit(X_train, y_train)
-        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump(pipeline, MODEL_PATH)
+        os.makedirs('models', exist_ok=True)
+        joblib.dump(pipeline, model_path)
         return pipeline
 
 
@@ -167,6 +164,7 @@ def is_email_registered(email):
     exact_hash = hash_data(email)
     normalized_hash = hash_data(email.strip().lower())
     clean_email = email.strip()
+
     try:
         conn = get_db_connection()
         try:
@@ -188,17 +186,24 @@ def is_email_registered(email):
 def build_verification_email_plain(name, email, code, password):
     user_display = (name or "Student").strip()
     return f"""Hi {user_display}!
+
 Welcome to the Student GPA Prediction System.
+
 YOUR 6-DIGIT VERIFICATION CODE:
 =================================
              {code}
 =================================
+
 Enter this code on the verification page to activate your account.
+
 YOUR ACCOUNT CREDENTIALS:
 - Email: {email}
 - Password: {password}
+
 IMPORTANT: Please save these credentials safely. You will need them whenever you sign in to view your predictions.
+
 If you did not request this verification code, you can safely ignore this message.
+
 --
 Student GPA Prediction System
 High-Accuracy Machine Learning & Academic Intelligence
@@ -211,6 +216,7 @@ def build_verification_email_html(name, email, code, password):
     safe_email = html.escape(email or "")
     safe_password = html.escape(password or "")
     safe_code = html.escape(str(code or ""))
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -224,6 +230,7 @@ def build_verification_email_html(name, email, code, password):
             <td align="center">
                 <!-- Outer Card -->
                 <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width:580px; background-color:#FFFFFF; border:1px solid #E8DACB; border-radius:24px; overflow:hidden; box-shadow:0 16px 36px rgba(43,29,23,0.08);">
+                    
                     <!-- Top Brand Bar -->
                     <tr>
                         <td style="padding:28px 36px 22px; background:linear-gradient(135deg, #FFFDFB 0%, #FAF3EB 100%); border-bottom:1px solid #EFE4D6;">
@@ -246,6 +253,7 @@ def build_verification_email_html(name, email, code, password):
                             </table>
                         </td>
                     </tr>
+
                     <!-- Body Content -->
                     <tr>
                         <td style="padding:38px 36px 28px;">
@@ -322,31 +330,38 @@ def build_verification_email_html(name, email, code, password):
 
 def send_email(email, code, name=None, password=None):
     """Send modern 6-digit verification code email via SMTP with HTML and plain-text alternatives."""
-    sender_email = SMTP_CONFIG["sender_email"]
-    sender_password = SMTP_CONFIG["sender_password"]
-    smtp_server = SMTP_CONFIG["server"]
-    port = SMTP_CONFIG["port"]
+    sender_email = clean_env("SENDER_EMAIL")
+    sender_password = clean_env("SENDER_PASSWORD")
+    smtp_server = clean_env("SMTP_SERVER", "smtp.gmail.com")
+    port = 587
+
     if not sender_email or not sender_password:
         err = "SENDER_EMAIL or SENDER_PASSWORD is empty in your .env file."
         print("Error sending email:", err)
         return False, err
+
     user_name = name if name is not None else request.form.get('name', 'Student')
     user_password = password if password is not None else request.form.get('password', '')
+
     try:
         msg = EmailMessage()
         msg["Subject"] = f"Your Verification Code is {code} | GPA Predictor"
         msg["From"] = f"GPA Predictor <{sender_email}>"
         msg["To"] = email
+
         plain_body = build_verification_email_plain(user_name, email, code, user_password)
         html_body = build_verification_email_html(user_name, email, code, user_password)
+
         msg.set_content(plain_body)
         msg.add_alternative(html_body, subtype='html')
+
         with smtplib.SMTP(smtp_server, port, timeout=15) as server:
             server.ehlo()
             server.starttls()
             server.ehlo()
             server.login(sender_email, sender_password)
             server.send_message(msg)
+
         print(f"Verification code {code} sent to {email}")
         return True, None
     except Exception as e:
@@ -365,22 +380,27 @@ def signup():
         name = request.form['name'].strip()
         email = request.form['email'].strip()
         password = request.form['password']
+
         # 1. Block already-verified emails in MySQL database
         if is_email_registered(email):
             flash("This email is already in use. Please use a different email.", "danger")
             return redirect(url_for('signup'))
+
         # 2. Validate email syntax (skip DNS lookup so local network issues don't block signup)
         try:
             validate_email(email, check_deliverability=False)
         except EmailNotValidError as e:
             flash(str(e), 'error')
             return redirect(url_for('signup'))
+
         # 3. Generate verification code and send email BEFORE saving user
         code = str(random.randint(100000, 999999))
         sent_ok, error_msg = send_email(email, code, name=name, password=password)
+
         if not sent_ok:
             flash(f"Could not send verification email: {error_msg}", "danger")
             return redirect(url_for('signup'))
+
         # 4. Store user in session temporarily until they verify the code on /verify
         session['email'] = email
         session['code'] = code
@@ -392,8 +412,10 @@ def signup():
             'hashed_email': hash_data(email),
             'hashed_password': hash_data(password)
         }
+
         flash("Verification code sent! Please check your inbox.", "success")
         return redirect(url_for('verify_code'))
+
     return render_template('email_input.html')
 
 
@@ -404,15 +426,18 @@ def verify_code():
         request.is_json or
         'application/json' in request.headers.get('Accept', '')
     )
+
     if 'pending_user' not in session or 'code' not in session:
         if is_ajax:
             return jsonify({'success': False, 'error': 'Please sign up first to receive a verification code.', 'redirect': url_for('signup')}), 401
         flash("Please sign up first to receive a verification code.", "danger")
         return redirect(url_for('signup'))
+
     if request.method == 'POST':
         user_code = request.form.get('code', '').strip()
         if user_code == session.get('code'):
             pending = session.get('pending_user')
+
             # Save user to MySQL users table ONLY AFTER successful email verification
             if pending and not is_email_registered(pending['raw_email']):
                 try:
@@ -461,11 +486,13 @@ def resend_code():
         request.is_json or
         'application/json' in request.headers.get('Accept', '')
     )
+
     if not pending:
         if is_ajax:
             return jsonify({'success': False, 'error': 'Session expired. Please sign up again.', 'redirect': url_for('signup')}), 400
         flash("Session expired. Please sign up again.", "danger")
         return redirect(url_for('signup'))
+
     new_code = str(random.randint(100000, 999999))
     sent_ok, error_msg = send_email(
         pending['raw_email'],
@@ -482,6 +509,7 @@ def resend_code():
         if is_ajax:
             return jsonify({'success': False, 'error': f"Failed to resend code: {error_msg}"}), 500
         flash(f"Failed to resend code: {error_msg}", "danger")
+
     return redirect(url_for('verify_code'))
 
 
@@ -539,11 +567,13 @@ def index():
         request.is_json or
         'application/json' in request.headers.get('Accept', '')
     )
+
     if not session.get('authenticated'):
         if is_ajax:
             return jsonify({'success': False, 'error': 'Please sign in to access this page.', 'redirect': url_for('signin')}), 401
         flash("Please sign in to access this page.", "danger")
         return redirect(url_for('signin'))
+
     predicted_gpa = None
     if request.method == 'POST':
         try:
@@ -556,6 +586,7 @@ def index():
             print(f"Form data received: Attendance={attendance}, Study Hours={study_hours}, "
                   f"Previous CGPA={previous_cgpa}, Quizzes Performance={quizzes_performance}, "
                   f"Class Participation={class_participation}")
+
             features_df = pd.DataFrame(
                 [[attendance, study_hours, previous_cgpa, quizzes_performance, class_participation]],
                 columns=FEATURE_COLUMNS
@@ -564,6 +595,7 @@ def index():
             predicted_gpa = float(np.clip(prediction[0], 0, 4))
             predicted_gpa = round(predicted_gpa, 2)
             print(f"Predicted GPA: {predicted_gpa}")
+
             # Standing evaluation
             if predicted_gpa >= 3.5:
                 standing, tone, msg = 'Excellent', 'high', "You're on track for an outstanding semester. Keep that rhythm going, it's clearly working."
@@ -575,6 +607,7 @@ def index():
                 standing, tone, msg = 'Passing', 'mid', "You're passing, with real room to grow. Focusing on study hours and quiz prep will make the biggest difference."
             else:
                 standing, tone, msg = 'At risk', 'low', "This is a signal, not a verdict. Reach out to your advisor early, small changes now go a long way."
+
             if is_ajax:
                 return jsonify({
                     'success': True,
@@ -595,6 +628,7 @@ def index():
             if is_ajax:
                 return jsonify({'success': False, 'error': f"Error during prediction: {str(e)}"}), 400
             flash(f"Error during prediction: {e}", "danger")
+
     return render_template('index.html', predicted_gpa=predicted_gpa)
 
 
