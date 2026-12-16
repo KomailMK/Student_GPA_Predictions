@@ -2,108 +2,65 @@
 {% from 'partials/auth_aside.html' import auth_aside %}
 {% block title %}Create Account! GPA Predictor{% endblock %}
 {% block content %}
-{% set aside_highlights = [
-    ('fa-envelope-circle-check', 'Quick email verification'),
-    ('fa-fingerprint', 'Credentials hashed with SHA-256'),
-    ('fa-chart-simple', 'Unlimited predictions')
-] %}
 <section class="auth-shell">
     {{ auth_aside(
         'Join in under a minute',
         'Your semester, <em>forecasted</em>.',
         'Create a free account to get personalised GPA predictions and see which habits move the needle.',
-        aside_highlights,
+        [('fa-envelope-circle-check', 'Quick email verification'), ('fa-fingerprint', 'Credentials hashed with SHA-256'), ('fa-chart-simple', 'Unlimited predictions')],
         'Success is the sum of small efforts, repeated day in and day out.',
         'Robert Collier'
     ) }}
+
     <div class="auth-card" data-aos="fade-left" data-aos-delay="100">
         <div class="auth-header">
-            <h1 id="signup-heading">Create account</h1>
+            <h1>Create account</h1>
             <p>We'll send a 6-digit code to verify your email.</p>
         </div>
-        <form id="signup-form" action="{{ url_for('signup') }}" method="POST" class="auth-form js-validate" aria-labelledby="signup-heading" novalidate>
+
+        <form action="{{ url_for('signup') }}" method="POST" class="auth-form js-validate" novalidate>
             <div class="field">
                 <label for="name">Full name</label>
                 <div class="input-wrap">
-                    <i class="fas fa-user input-icon" aria-hidden="true"></i>
-                    <input type="text" id="name" name="name" class="form-input" placeholder="Your Name" maxlength="255" autocomplete="name" autocapitalize="words" spellcheck="false" aria-describedby="name-error" autofocus required>
+                    <i class="fas fa-user input-icon"></i>
+                    <input type="text" id="name" name="name" class="form-input" placeholder="Your Name" autocomplete="name" required>
                 </div>
-                <p id="name-error" class="field-error" aria-live="polite"></p>
+                <p class="field-error" aria-live="polite"></p>
             </div>
+
             <div class="field">
                 <label for="email">Email address</label>
                 <div class="input-wrap">
-                    <i class="fas fa-envelope input-icon" aria-hidden="true"></i>
-                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" maxlength="255" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" aria-describedby="email-error" required>
+                    <i class="fas fa-envelope input-icon"></i>
+                    <input type="email" id="email" name="email" class="form-input" placeholder="name@university.edu" autocomplete="email" required>
                 </div>
-                <p id="email-error" class="field-error" aria-live="polite"></p>
+                <p class="field-error" aria-live="polite"></p>
             </div>
+
             <div class="field">
                 <label for="password">Password</label>
                 <div class="input-wrap">
-                    <i class="fas fa-lock input-icon" aria-hidden="true"></i>
-                    <input type="password" id="password" name="password" class="form-input" placeholder="Create a strong password" autocomplete="new-password" autocapitalize="none" spellcheck="false" aria-describedby="password-error" required data-strength>
-                    <button type="button" class="password-toggle" aria-label="Show password" aria-controls="password" aria-pressed="false">
-                        <i class="fas fa-eye" aria-hidden="true"></i>
+                    <i class="fas fa-lock input-icon"></i>
+                    <input type="password" id="password" name="password" class="form-input" placeholder="Create a strong password" autocomplete="new-password" required data-strength>
+                    <button type="button" class="password-toggle" aria-label="Show password">
+                        <i class="fas fa-eye"></i>
                     </button>
                 </div>
                 <div class="strength" aria-hidden="true">
                     <div class="strength-bars"><i></i><i></i><i></i><i></i></div>
                     <span class="strength-label">Use 8+ characters with a mix of letters, numbers &amp; symbols</span>
                 </div>
-                <p id="password-error" class="field-error" aria-live="polite"></p>
+                <p class="field-error" aria-live="polite"></p>
             </div>
+
             {% include 'partials/form_errors.html' %}
-            <button type="submit" id="signup-submit" class="btn btn-primary btn-lg btn-block">Create account <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+
+            <button type="submit" class="btn btn-primary btn-lg btn-block">Create account <i class="fas fa-arrow-right"></i></button>
         </form>
+
         <p class="auth-footer">
             Already registered? <a href="{{ url_for('signin') }}" class="link-underline">Sign in</a>
         </p>
     </div>
 </section>
-{% endblock %}
-
-{% block extra_js %}
-<script>
-    (() => {
-        const form = document.getElementById('signup-form');
-        const nameInput = document.getElementById('name');
-        const emailInput = document.getElementById('email');
-        const passwordInput = document.getElementById('password');
-        const submitBtn = document.getElementById('signup-submit');
-        const toggleBtn = form ? form.querySelector('.password-toggle') : null;
-
-        const trimField = (input) => {
-            if (!input) return;
-            const trimmed = input.value.trim();
-            if (input.value !== trimmed) input.value = trimmed;
-        };
-
-        [nameInput, emailInput].forEach((input) => {
-            if (input) input.addEventListener('blur', () => trimField(input));
-        });
-
-        if (toggleBtn && passwordInput) {
-            toggleBtn.addEventListener('click', () => {
-                queueMicrotask(() => {
-                    const isVisible = passwordInput.type === 'text';
-                    toggleBtn.setAttribute('aria-pressed', String(isVisible));
-                });
-            });
-        }
-
-        if (form && submitBtn) {
-            form.addEventListener('submit', (e) => {
-                trimField(nameInput);
-                trimField(emailInput);
-                if (e.defaultPrevented) return;
-                submitBtn.disabled = true;
-            });
-
-            window.addEventListener('pagehide', () => {
-                submitBtn.disabled = false;
-            });
-        }
-    })();
-</script>
 {% endblock %}
